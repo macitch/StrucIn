@@ -271,7 +271,7 @@ def test_load_config_accepts_every_documented_section(tmp_path: Path) -> None:
 
 
 def test_init_template_is_a_valid_config(tmp_path: Path) -> None:
-    from strucin.cli.main import _INIT_TEMPLATE
+    from strucin.cli.commands.init import INIT_TEMPLATE as _INIT_TEMPLATE
 
     (tmp_path / ".strucin.toml").write_text(_INIT_TEMPLATE, encoding="utf-8")
     load_config(tmp_path)

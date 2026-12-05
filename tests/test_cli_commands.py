@@ -83,7 +83,7 @@ def test_web_serve_closes_server_on_every_exit(
         server.serve_forever.side_effect = PermissionError("Cannot serve dashboard")
 
     # Generate real dashboard files, replacing only the blocking network server.
-    with patch("strucin.cli.main.serve_dashboard", return_value=server) as serve:
+    with patch("strucin.cli.commands.web.serve_dashboard", return_value=server) as serve:
         result = main(
             [
                 "web",
