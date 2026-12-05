@@ -5,6 +5,7 @@ import logging
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -14,13 +15,18 @@ from strucin.core.config import LLMConfig
 from strucin.core.explainer import (
     _LLM_SYSTEM_PROMPT,
     CACHE_VERSION,
+    LLM_TIMEOUT_SECONDS,
+    MAX_CONTEXT_CHARS,
+    _cache_key_from_analysis,
     _call_llm,
     _detect_llm,
+    _limited_context,
     _redact_text,
     _write_cache,
     explain_repository,
     redact_analysis,
 )
+from strucin.core.models import AnalysisResult, FileAnalysis
 
 
 def test_explain_repository_generates_narration_and_cache(tmp_path: Path) -> None:
@@ -169,7 +175,8 @@ def test_call_llm_anthropic_returns_content() -> None:
     mock_anthropic = MagicMock()
     mock_client = MagicMock()
     mock_msg = MagicMock()
-    mock_msg.content[0].text = "# Narration"
+    mock_msg.content = [MagicMock(type="text", text="# Narration")]
+    mock_msg.stop_reason = "end_turn"
     mock_client.messages.create.return_value = mock_msg
     mock_anthropic.Anthropic.return_value = mock_client
 
@@ -435,3 +442,112 @@ def test_redact_text_removes_common_secret_forms(secret_line: str) -> None:
 )
 def test_redact_text_leaves_ordinary_prose_alone(harmless: str) -> None:
     assert _redact_text(harmless) == harmless
+
+
+# ---------------------------------------------------------------------------
+# Cache correctness and provider robustness
+# ---------------------------------------------------------------------------
+
+
+def _synthetic_analysis(file_count: int) -> AnalysisResult:
+    files = [
+        FileAnalysis(
+            path=f"pkg/mod_{index:04d}.py",
+            module_path=f"pkg.mod_{index:04d}",
+            loc=10,
+            size_bytes=100,
+            docstring=f"Module number {index} with a reasonably descriptive docstring.",
+            imports=[],
+            classes=[],
+            functions=[],
+            cyclomatic_complexity=1,
+            fan_in=0,
+            fan_out=0,
+        )
+        for index in range(file_count)
+    ]
+    return AnalysisResult(
+        repo_root="/repo",
+        generated_at="2026-01-01T00:00:00+00:00",
+        file_count=file_count,
+        module_count=file_count,
+        files=files,
+        dependency_graph_nodes=[f.module_path for f in files],
+        dependency_graph_edges=[],
+        cycles=[],
+    )
+
+
+def test_cache_key_covers_files_beyond_the_llm_context_budget() -> None:
+    analysis = _synthetic_analysis(400)
+    changed_last = replace(analysis.files[-1], loc=999, fan_out=7)
+    changed = replace(analysis, files=[*analysis.files[:-1], changed_last])
+    assert _cache_key_from_analysis(analysis) != _cache_key_from_analysis(changed)
+
+
+def test_llm_context_is_valid_json_and_keeps_the_most_connected_files() -> None:
+    analysis = _synthetic_analysis(400)
+    hub = replace(analysis.files[-1], fan_in=40, fan_out=3, cyclomatic_complexity=30)
+    analysis = replace(analysis, files=[*analysis.files[:-1], hub])
+    context = _limited_context(analysis)
+    assert len(context) <= MAX_CONTEXT_CHARS
+    payload = json.loads(context)
+    assert payload["files"][0]["module_path"] == hub.module_path
+    assert payload["files_omitted"] == 400 - len(payload["files"])
+    assert payload["module_count"] == 400
+
+
+def test_failed_llm_call_is_not_cached_as_llm_output(tmp_path: Path) -> None:
+    (tmp_path / "mod.py").write_text("def foo(): pass\n", encoding="utf-8")
+    with (
+        patch("strucin.core.explainer._detect_llm", return_value=("anthropic", "m")),
+        patch("strucin.core.explainer._call_llm", return_value=None),
+    ):
+        explain_repository(tmp_path, llm_config=LLMConfig())
+    with (
+        patch("strucin.core.explainer._detect_llm", return_value=("anthropic", "m")),
+        patch("strucin.core.explainer._call_llm", return_value="# Real LLM narration"),
+    ):
+        output = explain_repository(tmp_path, llm_config=LLMConfig())
+    assert "# Real LLM narration" in output.content
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+def test_call_llm_sets_client_timeout(provider: str) -> None:
+    module = MagicMock()
+    with patch.dict(sys.modules, {provider: module}):
+        _call_llm("ctx", provider, "model")
+    factory = module.Anthropic if provider == "anthropic" else module.OpenAI
+    assert factory.call_args.kwargs["timeout"] == LLM_TIMEOUT_SECONDS
+
+
+def test_call_llm_rejects_truncated_anthropic_response() -> None:
+    mock_anthropic = MagicMock()
+    message = MagicMock(stop_reason="max_tokens")
+    message.content = [MagicMock(type="text", text="# Cut off half way")]
+    mock_anthropic.Anthropic.return_value.messages.create.return_value = message
+    with patch.dict(sys.modules, {"anthropic": mock_anthropic}):
+        assert _call_llm("ctx", "anthropic", "model") is None
+
+
+def test_call_llm_rejects_truncated_openai_response() -> None:
+    mock_openai = MagicMock()
+    response = MagicMock()
+    response.choices[0].finish_reason = "length"
+    response.choices[0].message.content = "# Cut off"
+    mock_openai.OpenAI.return_value.chat.completions.create.return_value = response
+    with patch.dict(sys.modules, {"openai": mock_openai}):
+        assert _call_llm("ctx", "openai", "model") is None
+
+
+def test_call_llm_failure_log_includes_the_error_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    mock_anthropic = MagicMock()
+    mock_anthropic.Anthropic.side_effect = RuntimeError("invalid x-api-key")
+    with (
+        patch.dict(sys.modules, {"anthropic": mock_anthropic}),
+        caplog.at_level(logging.WARNING, logger="strucin.core.explainer"),
+    ):
+        _call_llm("ctx", "anthropic", "model")
+    assert "invalid x-api-key" in caplog.text

@@ -5,7 +5,7 @@ import json
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from dataclasses import replace as dc_replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,9 +19,14 @@ from strucin.core.privacy import anonymize_analysis, redact_identifiers
 _logger = logging.getLogger(__name__)
 
 #: Bump when the explain cache schema or key format changes to force re-generation.
-CACHE_VERSION = "2"
+CACHE_VERSION = "3"
 
 MAX_CONTEXT_CHARS = 12_000
+MAX_CONTEXT_CYCLES = 20
+#: Per-request timeout for provider calls. The SDK default is 10 minutes, retried twice.
+LLM_TIMEOUT_SECONDS = 300.0
+LLM_MAX_RETRIES = 2
+LLM_MAX_TOKENS = 16_000
 MAX_SUMMARY_FILES = 8
 MAX_ONBOARDING_STEPS = 8
 
@@ -109,32 +114,69 @@ def redact_analysis(analysis: AnalysisResult) -> AnalysisResult:
     return dc_replace(analysis, files=redacted_files)
 
 
+def _context_entry(file_info: FileAnalysis) -> dict[str, object]:
+    return {
+        "module_path": file_info.module_path,
+        "path": file_info.path,
+        "loc": file_info.loc,
+        "fan_in": file_info.fan_in,
+        "fan_out": file_info.fan_out,
+        "complexity": file_info.cyclomatic_complexity,
+        "docstring": file_info.docstring,
+    }
+
+
 def _limited_context(analysis: AnalysisResult) -> str:
-    payload = {
+    """Return a JSON summary for the LLM that always parses and fits the budget.
+
+    Files are ranked by how connected and complex they are, so on a large
+    repository the LLM sees the architectural hubs rather than whichever modules
+    sort first alphabetically. ``files_omitted`` says how many did not fit.
+    """
+    ranked = sorted(
+        analysis.files,
+        key=lambda f: (-(f.fan_in + f.fan_out), -f.cyclomatic_complexity, -f.loc, f.module_path),
+    )
+    payload: dict[str, object] = {
         "repo_root": analysis.repo_root,
         "file_count": analysis.file_count,
         "module_count": analysis.module_count,
-        "cycles": analysis.cycles,
-        "files": [
-            {
-                "module_path": file_info.module_path,
-                "path": file_info.path,
-                "loc": file_info.loc,
-                "fan_in": file_info.fan_in,
-                "fan_out": file_info.fan_out,
-                "complexity": file_info.cyclomatic_complexity,
-                "docstring": file_info.docstring,
-            }
-            for file_info in analysis.files
-        ],
+        "cycle_count": len(analysis.cycles),
+        "cycles": analysis.cycles[:MAX_CONTEXT_CYCLES],
+        "files_omitted": len(ranked),
+        "files": [],
     }
-    serialized = json.dumps(payload, sort_keys=True)
-    return serialized[:MAX_CONTEXT_CHARS]
+    budget = MAX_CONTEXT_CHARS - len(json.dumps(payload))
+    chosen: list[dict[str, object]] = []
+    for file_info in ranked:
+        entry = _context_entry(file_info)
+        size = len(json.dumps(entry)) + 2  # separator between list items
+        if size > budget:
+            break
+        chosen.append(entry)
+        budget -= size
+    payload["files"] = chosen
+    payload["files_omitted"] = len(ranked) - len(chosen)
+    serialized = json.dumps(payload)
+    while len(serialized) > MAX_CONTEXT_CHARS and chosen:
+        chosen.pop()
+        payload["files_omitted"] = len(ranked) - len(chosen)
+        serialized = json.dumps(payload)
+    if len(serialized) > MAX_CONTEXT_CHARS:
+        payload["cycles"] = []
+        serialized = json.dumps(payload)
+    return serialized
 
 
 def _cache_key_from_analysis(analysis: AnalysisResult) -> str:
-    context = _limited_context(analysis).encode("utf-8")
-    return hashlib.sha256(context).hexdigest()
+    """Hash every analysed field except the timestamp.
+
+    The key must change whenever any input to the narration changes, including
+    files that do not fit in the LLM context budget.
+    """
+    payload = asdict(analysis)
+    payload.pop("generated_at", None)
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def _largest_files(analysis: AnalysisResult) -> list[FileAnalysis]:
@@ -259,19 +301,24 @@ def _call_llm(context: str, provider: str, model: str) -> str | None:
         if provider == "anthropic":
             import anthropic
 
-            client = anthropic.Anthropic()
+            client = anthropic.Anthropic(timeout=LLM_TIMEOUT_SECONDS, max_retries=LLM_MAX_RETRIES)
             msg = client.messages.create(
                 model=model,
-                max_tokens=2048,
+                max_tokens=LLM_MAX_TOKENS,
                 system=_LLM_SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": user_content}],
             )
-            block = msg.content[0]
-            return str(getattr(block, "text", ""))
+            if msg.stop_reason in {"max_tokens", "refusal"}:
+                _logger.warning(
+                    "LLM response incomplete (stop_reason=%s); using template.", msg.stop_reason
+                )
+                return None
+            text = "".join(block.text for block in msg.content if block.type == "text")
+            return text or None
         if provider == "openai":
             import openai
 
-            client = openai.OpenAI()
+            client = openai.OpenAI(timeout=LLM_TIMEOUT_SECONDS, max_retries=LLM_MAX_RETRIES)
             resp = client.chat.completions.create(
                 model=model,
                 messages=[
@@ -279,9 +326,16 @@ def _call_llm(context: str, provider: str, model: str) -> str | None:
                     {"role": "user", "content": user_content},
                 ],
             )
-            return resp.choices[0].message.content  # type: ignore[no-any-return]
-    except Exception as exc:  # noqa: BLE001
-        _logger.warning("LLM call failed (%s): %s", type(exc).__name__, type(exc).__qualname__)
+            choice = resp.choices[0]
+            if choice.finish_reason in {"length", "content_filter"}:
+                _logger.warning(
+                    "LLM response incomplete (finish_reason=%s); using template.",
+                    choice.finish_reason,
+                )
+                return None
+            return choice.message.content or None
+    except Exception as exc:  # noqa: BLE001 - any provider failure falls back to the template
+        _logger.warning("LLM call failed (%s): %s", type(exc).__name__, exc)
         return None
     _logger.warning("Unknown LLM provider %r; skipping LLM call.", provider)
     return None
@@ -445,15 +499,23 @@ def explain_repository(
             cache_key=cache_key,
             content=content,
         )
+    cacheable = True
     if content is None:
         if llm_info:
             content = _call_llm(_limited_context(redacted), llm_info[0], llm_info[1])
+            # A template produced because the provider failed must not be stored under the
+            # LLM's cache key, or every later run would return it until --refresh.
+            cacheable = content is not None
         content = content or generate_explanation(redacted, safe_mode=safe_mode)
     if safe_mode:
         content = _redact_text(redact_identifiers(content, analysis))
         # Never carry unrelated entries or arbitrary cached metadata into a safe cache.
         cache = {}
-    cache[cache_key] = {"generated_at": generated_at, "content": content}
+    if cacheable:
+        cache[cache_key] = {"generated_at": generated_at, "content": content}
+    else:
+        cache.pop(cache_key, None)
+    # Always rewrite: in safe mode this also scrubs any entry that failed validation.
     try:
         _write_cache(cache_path, cache)
     except OSError as exc:
