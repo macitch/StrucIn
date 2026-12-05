@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
-from strucin.cli.ui import format_table, print_error, print_progress
+from strucin.cli.ui import (
+    format_table,
+    print_error,
+    print_info,
+    print_progress,
+    print_success,
+    print_warning,
+)
 
 # ---------------------------------------------------------------------------
 # format_table
@@ -77,3 +86,23 @@ def test_print_error_writes_to_stderr(capsys: pytest.CaptureFixture[str]) -> Non
     captured = capsys.readouterr()
     assert "something went wrong" in captured.err
     assert captured.out == ""
+
+
+@pytest.mark.parametrize("printer", [print_error, print_success, print_info, print_warning])
+def test_messages_with_brackets_are_printed_literally(
+    printer: Callable[[str], None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    printer("repo/proj[red]x/[/x] and [security]")
+    captured = capsys.readouterr()
+    assert "repo/proj[red]x/[/x] and [security]" in captured.out + captured.err
+
+
+def test_progress_message_with_brackets_is_printed_literally(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    print_progress(1, 2, "Scanning [/weird] path")
+    assert "Scanning [/weird] path" in capsys.readouterr().out
+
+
+def test_format_table_keeps_brackets_in_cells() -> None:
+    assert "pkg/[bold]x.py" in format_table(["path"], [["pkg/[bold]x.py"]])

@@ -78,6 +78,17 @@ _INIT_TEMPLATE = """\
 """
 
 
+def _positive_int(value: str) -> int:
+    """argparse type for counts that must be at least 1."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got {value!r}") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got {value!r}")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="strucin",
@@ -137,9 +148,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     search_parser.add_argument(
         "--top-k",
-        type=int,
-        default=5,
-        help="Number of results to return (default: 5)",
+        type=_positive_int,
+        default=None,
+        help="Number of results to return (default: [search] top_k, or 5)",
     )
     search_parser.add_argument(
         "--json", dest="json_output", action="store_true", help="Output JSON"
@@ -527,7 +538,7 @@ def _run_report(
 def _run_search(
     path: Path,
     query: str,
-    top_k: int,
+    top_k: int | None,
     *,
     json_output: bool = False,
     refresh: bool = False,
@@ -541,7 +552,7 @@ def _run_search(
     config = _resolve_config(target_path, safe_mode_override, source_roots_override)
     _run_lifecycle_cleanup(target_path, config)
 
-    requested_top_k = top_k if top_k > 0 else config.search.top_k
+    requested_top_k = top_k if top_k is not None else config.search.top_k
     dimensions = config.search.dimensions
     index_path = resolve_artifact_path(target_path, config.output.semantic_index)
     index_path.parent.mkdir(parents=True, exist_ok=True)

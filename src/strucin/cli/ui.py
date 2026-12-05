@@ -6,12 +6,19 @@ from typing import Any
 _rich_available = False
 try:
     from rich.console import Console
+    from rich.markup import escape
     from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn
     from rich.table import Table
 
     _rich_available = True
 except ImportError:
     pass
+
+
+def _literal(text: str) -> str:
+    """Escape Rich markup so paths and messages containing ``[...]`` print verbatim."""
+    return escape(text) if _rich_available else text
+
 
 _console: Any = None
 _err_console: Any = None
@@ -34,7 +41,7 @@ def _get_err_console() -> Any:
 def print_error(message: str) -> None:
     err = _get_err_console()
     if err is not None:
-        err.print(f"[bold red]Error:[/bold red] {message}")
+        err.print(f"[bold red]Error:[/bold red] {_literal(message)}")
     else:
         print(f"Error: {message}", file=sys.stderr)
 
@@ -42,7 +49,7 @@ def print_error(message: str) -> None:
 def print_success(message: str) -> None:
     con = _get_console()
     if con is not None:
-        con.print(f"[bold green]✓[/bold green] {message}")
+        con.print(f"[bold green]✓[/bold green] {_literal(message)}")
     else:
         print(message)
 
@@ -50,7 +57,7 @@ def print_success(message: str) -> None:
 def print_info(message: str) -> None:
     con = _get_console()
     if con is not None:
-        con.print(f"[dim]{message}[/dim]")
+        con.print(f"[dim]{_literal(message)}[/dim]")
     else:
         print(message)
 
@@ -58,7 +65,7 @@ def print_info(message: str) -> None:
 def print_warning(message: str) -> None:
     err = _get_err_console()
     if err is not None:
-        err.print(f"[bold yellow]Warning:[/bold yellow] {message}")
+        err.print(f"[bold yellow]Warning:[/bold yellow] {_literal(message)}")
     else:
         print(f"Warning: {message}", file=sys.stderr)
 
@@ -66,7 +73,7 @@ def print_warning(message: str) -> None:
 def print_progress(step: int, total: int, message: str, *, stderr: bool = False) -> None:
     if _rich_available:
         con = _get_err_console() if stderr else _get_console()
-        con.print(f"[bold cyan][{step}/{total}][/bold cyan] {message}")
+        con.print(f"[bold cyan]\\[{step}/{total}][/bold cyan] {_literal(message)}")
     else:
         safe_total = max(total, 1)
         ratio = min(max(step / safe_total, 0.0), 1.0)
@@ -91,9 +98,9 @@ def format_table(headers: list[str], rows: list[list[str]]) -> str:
     if _rich_available:
         table = Table(show_edge=False, pad_edge=False)
         for header in headers:
-            table.add_column(header, style="bold")
+            table.add_column(_literal(header), style="bold")
         for row in rows:
-            table.add_row(*row)
+            table.add_row(*(_literal(cell) for cell in row))
         con = _get_console()
         with con.capture() as capture:
             con.print(table)
