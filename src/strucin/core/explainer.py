@@ -25,20 +25,54 @@ MAX_CONTEXT_CHARS = 12_000
 MAX_SUMMARY_FILES = 8
 MAX_ONBOARDING_STEPS = 8
 
-SECRET_PATTERNS = [
-    re.compile(r"(?i)(password|passwd|pwd)\s*[:=]\s*['\"][^'\"]+['\"]"),
-    re.compile(r"(?i)(api[_-]?key|token|secret)\s*[:=]\s*['\"][^'\"]+['\"]"),
-    re.compile(r"(?i)authorization\s*[:=]\s*['\"][^'\"]+['\"]"),
-    re.compile(r"(?i)\b(password|api[_-]?key|token|secret)\s*=\s*[^\s]+"),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\bghp_[A-Za-z0-9]{30,}\b"),
-    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
-    re.compile(
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
-        flags=re.MULTILINE,
+_REDACTED = "[REDACTED_SECRET]"
+
+# Names that end in a credential word: password, db_password, ACCESS_TOKEN, client_secret,
+# SECRET_KEY, "api_key". Anchoring on the end of the name keeps "tokenizer" or "author" intact.
+_CREDENTIAL_NAME = (
+    r"[A-Za-z0-9_.-]*?"
+    r"(?:password|passwd|pwd|passphrase|secret|secret[_-]?key|token|api[_-]?key"
+    r"|access[_-]?key|private[_-]?key|credentials?)"
+)
+
+#: (pattern, replacement) pairs, applied in order. Specific token formats run before the
+#: generic ``name = value`` rule so a known key is masked even without a telling name.
+SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
+            flags=re.MULTILINE,
+        ),
+        _REDACTED,
     ),
-    re.compile(r"(?i)(https?://[^:\s]+:)([^@\s]+)(@)"),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), _REDACTED),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})"), _REDACTED),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"), _REDACTED),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"), _REDACTED),  # Anthropic and OpenAI keys
+    (re.compile(r"\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}"), _REDACTED),  # Stripe keys
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{35}"), _REDACTED),  # Google API keys
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), _REDACTED),
+    # Credentials embedded in any URL scheme: postgres://user:pw@host, https://user:pw@host.
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@\s/]+(@)"), rf"\1{_REDACTED}\2"),
+    (
+        re.compile(r"(?i)\b(authorization['\"]?\s*[:=]\s*)(?:(['\"])[^'\"\n]*\2|[^\n]+)"),
+        rf"\1{_REDACTED}",
+    ),
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), rf"\1{_REDACTED}"),
+    (
+        re.compile(
+            rf"(?i)(\b{_CREDENTIAL_NAME}['\"]?\s*[:=]\s*)(?:(['\"])[^'\"\n]*\2|[^\s'\",;]+)"
+        ),
+        rf"\1{_REDACTED}",
+    ),
 ]
+
+
+def _redact_text(text: str) -> str:
+    redacted = text
+    for pattern, replacement in SECRET_PATTERNS:
+        redacted = pattern.sub(replacement, redacted)
+    return redacted
 
 
 @dataclass(frozen=True)
@@ -47,16 +81,6 @@ class ExplainOutput:
     generated_at: str
     cache_key: str
     content: str
-
-
-def _redact_text(text: str) -> str:
-    redacted = text
-    for pattern in SECRET_PATTERNS:
-        if pattern.pattern.startswith("(?i)(https?://"):
-            redacted = pattern.sub(r"\1[REDACTED_SECRET]\3", redacted)
-        else:
-            redacted = pattern.sub("[REDACTED_SECRET]", redacted)
-    return redacted
 
 
 def redact_analysis(analysis: AnalysisResult) -> AnalysisResult:

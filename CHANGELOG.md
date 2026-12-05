@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `.strucin.toml` now fails closed. Invalid TOML, unknown top-level sections, unknown `[security]` keys, and non-boolean `safe_mode` values raise a configuration error instead of silently falling back to defaults, which could disable safe mode.
+
 ### Fixed
+
+- Stop lifecycle cleanup from deleting the Markdown report and narration (`docs/REPORT.md`, `docs/EXPLAIN.md`) after the retention period; cleanup now only removes generated JSON outputs and caches.
+- Redact more secret forms before building LLM context: prefixed names (`db_password`, `ACCESS_TOKEN`, `client_secret`, `SECRET_KEY`), quoted JSON keys, `Authorization`/`Bearer` values, credentials in any URL scheme, JWTs, and Anthropic, OpenAI, Google, Stripe, GitHub fine-grained and AWS session keys.
 
 - Align installation, validation, lifecycle cleanup, provider/model behavior, and security documentation with the current source checkout; correct the scaffolded narration-metadata example.
 - Raise security minimums for Pygments, setuptools, PyTorch, and pytest; audit resolved base, optional AI, development, and build dependencies in CI, including explicit direct minimum versions. Neural embedding extras now require PyTorch 2.13+ (Apple Silicon/macOS 14+ for macOS wheels).

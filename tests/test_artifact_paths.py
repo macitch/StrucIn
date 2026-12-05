@@ -135,8 +135,8 @@ def test_cli_rejects_all_escaping_outputs_before_cleanup(tmp_path: Path, output_
     assert not (repo / ".strucin_cache").exists()
 
 
-@pytest.mark.parametrize("config_text", [None, "broken = [\n", "[performance]\nmax_workers = 1\n"])
-def test_validate_default_outputs_for_missing_invalid_and_valid_config(
+@pytest.mark.parametrize("config_text", [None, "[performance]\nmax_workers = 1\n"])
+def test_validate_default_outputs_for_missing_and_valid_config(
     tmp_path: Path, config_text: str | None
 ) -> None:
     repo = _repo(tmp_path)

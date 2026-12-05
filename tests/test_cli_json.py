@@ -173,7 +173,7 @@ def test_json_search_empty_and_cached_results_remain_parseable(
     assert (tmp_path / "semantic_index.json").is_file()
 
 
-def test_json_configuration_warning_is_only_on_stderr(tmp_path: Path) -> None:
+def test_json_invalid_configuration_fails_on_stderr_only(tmp_path: Path) -> None:
     make_repo(tmp_path)
     (tmp_path / ".strucin.toml").write_text("broken = [\n", encoding="utf-8")
     result = subprocess.run(
@@ -182,6 +182,6 @@ def test_json_configuration_warning_is_only_on_stderr(tmp_path: Path) -> None:
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["file_count"] == 1
+    assert result.returncode == 1
+    assert result.stdout == ""
     assert ".strucin.toml is invalid TOML" in result.stderr

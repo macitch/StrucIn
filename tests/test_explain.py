@@ -16,6 +16,7 @@ from strucin.core.explainer import (
     CACHE_VERSION,
     _call_llm,
     _detect_llm,
+    _redact_text,
     _write_cache,
     explain_repository,
     redact_analysis,
@@ -384,3 +385,53 @@ def test_call_llm_unknown_provider_logs_warning(caplog: pytest.LogCaptureFixture
         result = _call_llm("context", "unknown_provider", "model-x")
     assert result is None
     assert "unknown_provider" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "secret_line",
+    [
+        "db_password = hunter2-db",
+        "ACCESS_TOKEN=tok-9f8e7d6c",
+        "client_secret: 'cs-5a4b3c2d'",
+        '"api_key": "ak-1b2c3d4e"',
+        "SECRET_KEY = 'django-insecure-q1w2e3'",
+        "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXZhbHVl",
+        "DATABASE_URL=postgres://admin:pg-s3cret@db.internal/app",
+        "key sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx",
+        "key sk-proj-AbCdEfGhIjKlMnOpQrStUvWx",
+        "key AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q",
+        "key github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyzABCD",
+        "key sk_" + "live_4eC39HqLyjWDarjtT1zdp7dc",
+        "aws ASIAABCDEFGHIJKLMNOP",
+    ],
+)
+def test_redact_text_removes_common_secret_forms(secret_line: str) -> None:
+    redacted = _redact_text(secret_line)
+    assert "REDACTED_SECRET" in redacted
+    for fragment in (
+        "hunter2-db",
+        "tok-9f8e7d6c",
+        "cs-5a4b3c2d",
+        "ak-1b2c3d4e",
+        "django-insecure",
+        "c2lnbmF0dXJl",
+        "pg-s3cret",
+        "AbCdEfGhIjKlMnOp",
+        "AIzaSyA1b2C3",
+        "github_pat_11",
+        "sk_live_4eC39",
+        "ASIAABCDEFGHIJKLMNOP",
+    ):
+        assert fragment not in redacted
+
+
+@pytest.mark.parametrize(
+    "harmless",
+    [
+        "The tokenizer splits text into tokens.",
+        "author: Jane Example",
+        "Returns the secret santa assignment count.",
+    ],
+)
+def test_redact_text_leaves_ordinary_prose_alone(harmless: str) -> None:
+    assert _redact_text(harmless) == harmless

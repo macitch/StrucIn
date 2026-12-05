@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from strucin.core.config import (  # type: ignore[attr-defined]
     default_config,
     load_config,
 )
+from strucin.exceptions import ConfigError
 
 
 def test_load_config_reads_performance_workers(tmp_path: Path) -> None:
@@ -134,14 +136,6 @@ def test_load_config_report_below_minimum_is_clamped(tmp_path: Path) -> None:
     assert config.report.loc_threshold == 1
 
 
-def test_load_config_malformed_toml_falls_back_to_defaults(tmp_path: Path) -> None:
-    """A broken .strucin.toml must not raise — fall back to defaults."""
-    (tmp_path / ".strucin.toml").write_text("broken = [\n", encoding="utf-8")
-    config = load_config(tmp_path)
-    assert config.report.fan_out_threshold == 5  # default
-    assert config.performance.max_workers >= 1
-
-
 def test_load_config_exclude_dirs_merges_with_defaults(tmp_path: Path) -> None:
     """User-supplied exclude_dirs adds to defaults, never replaces them."""
     (tmp_path / ".strucin.toml").write_text(
@@ -245,3 +239,39 @@ def test_load_config_table_as_string_falls_back(tmp_path: Path) -> None:
     (tmp_path / ".strucin.toml").write_text('search = "not_a_table"\n', encoding="utf-8")
     config = load_config(tmp_path)
     assert config.search.top_k == 5  # default preserved
+
+
+# --- Fail closed on configuration that could silently disable safe mode ---
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ("broken = [\n", "invalid TOML"),
+        ('[security]\nsafe_mode = "true"\n', "security.safe_mode must be true or false"),
+        ("[security]\nsafe-mode = true\n", "Unknown key 'safe-mode' in security"),
+        ("security = true\n", "security must be a table"),
+        ("[securty]\nsafe_mode = true\n", "Unknown section 'securty'"),
+    ],
+)
+def test_load_config_rejects_config_that_could_disable_safe_mode(
+    tmp_path: Path, content: str, message: str
+) -> None:
+    (tmp_path / ".strucin.toml").write_text(content, encoding="utf-8")
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        load_config(tmp_path)
+
+
+def test_load_config_accepts_every_documented_section(tmp_path: Path) -> None:
+    sections = ["scan", "search", "performance", "lifecycle", "observability"]
+    sections += ["llm", "output", "report"]
+    content = "".join(f"[{name}]\n" for name in sections) + "[security]\nsafe_mode = true\n"
+    (tmp_path / ".strucin.toml").write_text(content, encoding="utf-8")
+    assert load_config(tmp_path).security.safe_mode is True
+
+
+def test_init_template_is_a_valid_config(tmp_path: Path) -> None:
+    from strucin.cli.main import _INIT_TEMPLATE
+
+    (tmp_path / ".strucin.toml").write_text(_INIT_TEMPLATE, encoding="utf-8")
+    load_config(tmp_path)

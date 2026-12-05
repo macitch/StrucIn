@@ -776,18 +776,9 @@ def _run_web(
 
 
 def _run_lifecycle_cleanup(repo_root: Path, config: StrucInConfig) -> None:
-    artifact_filenames = {
-        config.output.repo_index,
-        config.output.analysis,
-        config.output.dependency_graph,
-        config.output.report,
-        config.output.semantic_index,
-        config.output.explain_markdown,
-        config.output.explain_metadata,
-    }
     cleanup_stale_artifacts(
         repo_root=repo_root,
-        artifact_filenames=artifact_filenames,
+        artifact_filenames=config.output.machine_artifacts(),
         cache_retention_days=config.lifecycle.cache_retention_days,
     )
 

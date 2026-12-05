@@ -17,9 +17,10 @@ StrucIn analyzes Python source without importing or executing the target project
 - It reads Python files and parses their AST.
 - Commands write or replace generated JSON, Markdown, and dashboard files.
 - StrucIn-managed cache files are stored in `.strucin_cache/` within the target repository.
-- Normal repository commands remove expired configured outputs and cache files
+- Normal repository commands remove expired generated JSON outputs and cache files
   before running. `[lifecycle] cache_retention_days` defaults to 14 and applies
-  to both outputs and caches. Keep archival snapshots at separate paths.
+  to both. The Markdown report and narration (`docs/REPORT.md`, `docs/EXPLAIN.md`
+  by default) are never removed by cleanup, so they can be committed safely.
 
 Normal-mode analysis and dashboard exports contain identifiers, paths, and
 docstrings. Semantic indexes also store source/document chunks alongside their
@@ -94,6 +95,10 @@ safe_mode = true
 ```
 
 `scan`, `analyze`, `report`, `explain`, `search`, and `web` honor this setting.
+Configuration that could silently turn safe mode off stops the run with an error
+instead of falling back to defaults: invalid TOML, an unknown top-level section
+(such as a misspelt `[securty]`), an unknown key in `[security]`, or a
+`safe_mode` value that is not `true` or `false`.
 Each also accepts `--safe-mode` or `--no-safe-mode` to override it for one run.
 Pre-commit hooks honor the repository setting. `diff` operates on snapshots
 without loading repository configuration; use `diff --safe-mode` explicitly.
