@@ -119,7 +119,7 @@ def test_retarget_after_discovery_is_rejected(tmp_path: Path, consumer: str) -> 
     source.symlink_to(outside)
     with pytest.raises(AnalysisError, match="outside the root"):
         if consumer == "analysis":
-            _analyze_file_with_cache(metadata, root, {})
+            _analyze_file_with_cache(metadata, None, root)
         else:
             semantic._read_python_source(root, metadata)
 

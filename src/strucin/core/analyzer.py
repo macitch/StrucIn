@@ -29,6 +29,7 @@ import ast
 import hashlib
 import json
 import logging
+import os
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import asdict
@@ -106,9 +107,34 @@ def _node_complexity(node: ast.AST) -> int:
     return 1 + sum(_decision_count(child) for child in ast.walk(node))
 
 
+def _is_type_checking_guard(test: ast.expr) -> bool:
+    """Return True for ``TYPE_CHECKING`` and ``<module>.TYPE_CHECKING`` conditions."""
+    if isinstance(test, ast.Name):
+        return test.id == "TYPE_CHECKING"
+    return isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+
+
+def _type_checking_only_nodes(tree: ast.Module) -> set[int]:
+    """Return ids of nodes that only run under static type checkers.
+
+    Imports inside ``if TYPE_CHECKING:`` never execute at runtime, and typed code
+    uses them precisely to break import cycles, so they are not dependency edges.
+    The ``else`` branch does run and is left alone.
+    """
+    guarded: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and _is_type_checking_guard(node.test):
+            for statement in node.body:
+                guarded.update(id(child) for child in ast.walk(statement))
+    return guarded
+
+
 def _extract_imports(tree: ast.Module) -> list[ImportInfo]:
     imports: list[ImportInfo] = []
+    type_checking_only = _type_checking_only_nodes(tree)
     for node in ast.walk(tree):
+        if id(node) in type_checking_only:
+            continue
         if isinstance(node, ast.Import):
             imports.append(
                 ImportInfo(
@@ -166,17 +192,24 @@ def _extract_classes(tree: ast.Module) -> list[ClassInfo]:
 
 def _analyze_single_file(
     file_metadata: FileMetadata,
-    source: str,
-) -> tuple[FileAnalysis, list[ImportInfo]]:
-    """Parse *source* and return a ``(FileAnalysis, imports)`` pair.
+    source: bytes,
+) -> tuple[FileAnalysis, list[ImportInfo], bool]:
+    """Parse *source* and return ``(FileAnalysis, imports, parsed)``.
 
-    *source* should already be decoded (with ``errors='replace'`` so any invalid
-    bytes are visible as U+FFFD rather than silently dropped).
+    *source* is the file's raw bytes: :func:`ast.parse` then honours a UTF-8 BOM
+    and PEP 263 encoding declarations exactly as the interpreter would.
+    ``parsed`` is False when the file could not be parsed; the caller must not
+    cache that empty result, so it is retried on the next run (for example after
+    upgrading to a Python version that understands newer syntax).
     """
     try:
         tree = ast.parse(source)
-    except SyntaxError:
-        _logger.debug("skipping %s: SyntaxError during parsing", file_metadata.path)
+    except (SyntaxError, ValueError, RecursionError) as exc:
+        _logger.warning(
+            "Could not parse %s (%s); it has no imports or metrics in this analysis.",
+            file_metadata.path,
+            type(exc).__name__,
+        )
         return (
             FileAnalysis(
                 path=file_metadata.path,
@@ -192,6 +225,7 @@ def _analyze_single_file(
                 fan_out=0,
             ),
             [],
+            False,
         )
     imports = _extract_imports(tree)
     analysis = FileAnalysis(
@@ -207,24 +241,23 @@ def _analyze_single_file(
         fan_in=0,
         fan_out=0,
     )
-    return analysis, imports
+    return analysis, imports, True
 
 
 def _analyze_file_with_cache(
     file_metadata: FileMetadata,
+    cached_entry: dict[str, object] | None,
     root: Path,
-    cache_entries: dict[str, dict[str, object]],
-) -> tuple[FileAnalysis, list[ImportInfo], str]:
-    """Read the file once as raw bytes, hash it, decode, then analyse.
+) -> tuple[FileAnalysis, list[ImportInfo], str, bool]:
+    """Read the file once as raw bytes, hash it, then analyse those same bytes.
 
-    Reading as bytes ensures the SHA-256 hash and the parsed source text are
-    derived from the same bytes.  ``errors='replace'`` makes any invalid UTF-8
-    bytes visible (as U+FFFD) rather than silently dropping them.
+    Only this file's own cache entry is passed in, so process-pool workers are
+    not sent the whole cache for every file. The last element says whether the
+    result may be cached.
     """
     file_path = root / file_metadata.path
     raw = read_repository_bytes(root, file_path)
     sha256 = hashlib.sha256(raw).hexdigest()
-    cached_entry = cache_entries.get(file_metadata.path)
     if (
         isinstance(cached_entry, dict)
         and cached_entry.get("sha256") == sha256
@@ -240,10 +273,9 @@ def _analyze_file_with_cache(
                 and restored[0].loc == file_metadata.loc
                 and restored[0].size_bytes == len(raw)
             ):
-                return restored[0], restored[1], sha256
-    source = raw.decode("utf-8", errors="replace")
-    analysis, imports = _analyze_single_file(file_metadata, source)
-    return analysis, imports, sha256
+                return restored[0], restored[1], sha256, True
+    analysis, imports, parsed = _analyze_single_file(file_metadata, raw)
+    return analysis, imports, sha256, parsed
 
 
 # ---------------------------------------------------------------------------
@@ -276,21 +308,25 @@ def analyze_repository(
         executor == "auto" and len(index.files) > _AUTO_PROCESS_THRESHOLD
     )
 
+    entries = [cache_entries.get(fm.path) for fm in index.files]
+    analyze_fn = partial(_analyze_file_with_cache, root=root)
     if max_workers == 1:
-        analyzed = [
-            _analyze_file_with_cache(fm, root=root, cache_entries=cache_entries)
-            for fm in index.files
-        ]
+        analyzed = list(map(analyze_fn, index.files, entries))
+    elif use_process:
+        workers = max_workers or os.cpu_count() or 1
+        chunksize = max(1, len(index.files) // (workers * 4))
+        with ProcessPoolExecutor(max_workers=max_workers) as pool:
+            analyzed = list(pool.map(analyze_fn, index.files, entries, chunksize=chunksize))
     else:
-        analyze_fn = partial(_analyze_file_with_cache, root=root, cache_entries=cache_entries)
-        pool_cls = ProcessPoolExecutor if use_process else ThreadPoolExecutor
-        with pool_cls(max_workers=max_workers) as pool:
-            analyzed = list(pool.map(analyze_fn, index.files))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            analyzed = list(pool.map(analyze_fn, index.files, entries))
 
     imports_by_module: dict[str, list[ImportInfo]] = {}
     updated_cache: dict[str, dict[str, object]] = {}
-    for file_analysis, imports, sha256 in analyzed:
+    for file_analysis, imports, sha256, cacheable in analyzed:
         imports_by_module[file_analysis.module_path] = imports
+        if not cacheable:
+            continue
         updated_cache[file_analysis.path] = {
             "sha256": sha256,
             "module_path": file_analysis.module_path,

@@ -148,7 +148,10 @@ def build_graph_edges(
             for target in _resolve_internal_targets_for_import(
                 file_metadata, import_info, known_modules
             ):
-                edges.add((module, target))
+                # A module never depends on itself. This happens when an unresolved
+                # submodule (generated, gitignored or compiled) falls back to its package.
+                if target != module:
+                    edges.add((module, target))
     return [
         DependencyEdge(source=src, target=tgt)
         for src, tgt in sorted(edges, key=lambda item: (item[0], item[1]))

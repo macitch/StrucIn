@@ -29,7 +29,7 @@ from strucin.core.models import ClassInfo, FileAnalysis, FunctionInfo, ImportInf
 
 #: Bump this constant whenever the schema or analysis semantics change to force a full
 #: re-analysis on all existing installations.
-CACHE_VERSION = "2"
+CACHE_VERSION = "3"
 
 _logger = logging.getLogger(__name__)
 
