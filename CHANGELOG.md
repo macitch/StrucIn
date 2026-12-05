@@ -7,11 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 ### Changed
 
 - **Breaking:** `.strucin.toml` now fails closed. Invalid TOML, unknown top-level sections, unknown `[security]` keys, and non-boolean `safe_mode` values raise a configuration error instead of silently falling back to defaults, which could disable safe mode.
+- **Breaking:** imports under `if TYPE_CHECKING:` are no longer dependency edges, so cycles that exist only for type checkers are not reported. Fan-in and fan-out counts change accordingly.
+- `search --top-k` now defaults to `[search] top_k` from `.strucin.toml` and rejects values below 1; previously the configured value was ignored.
+- `explain` sends the LLM a JSON summary ranked by how connected and complex each module is, rather than the alphabetically first modules cut off mid-JSON.
+- Provider calls use a 300-second timeout with two retries, and incomplete responses (token limit, refusal, content filter) fall back to the template.
+- The CLI is split into per-command modules (`strucin.cli.commands`) with a shared command context; output is unchanged.
 
 ### Fixed
+
+- Parse files with a UTF-8 BOM or a PEP 263 encoding declaration instead of treating them as syntax errors.
+- Stop reporting a module as depending on itself when an unresolved submodule falls back to its package.
+- Warn about files that cannot be parsed, and do not cache their empty results.
+- Send each process-pool worker only its own cache entry, instead of the whole cache once per file.
+- Invalidate cached narrations when any analysed file changes, not only those within the first 12,000 characters.
+- Do not cache a template produced because the LLM call failed under the LLM's cache key.
+- Print paths and messages containing `[...]` literally instead of crashing with a Rich `MarkupError`.
+- The GitHub Action no longer fails on pull requests from forks when it cannot post its comment, reads every page of comments, and only updates a comment a bot posted.
+- Ship test fixtures in the sdist so the test suite passes from a source distribution.
+- Use the SPDX `license = "MIT"` metadata form ahead of setuptools removing the table form.
 
 - Stop lifecycle cleanup from deleting the Markdown report and narration (`docs/REPORT.md`, `docs/EXPLAIN.md`) after the retention period; cleanup now only removes generated JSON outputs and caches.
 - Redact more secret forms before building LLM context: prefixed names (`db_password`, `ACCESS_TOKEN`, `client_secret`, `SECRET_KEY`), quoted JSON keys, `Authorization`/`Bearer` values, credentials in any URL scheme, JWTs, and Anthropic, OpenAI, Google, Stripe, GitHub fine-grained and AWS session keys.
