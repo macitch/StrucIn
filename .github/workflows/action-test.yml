@@ -17,7 +17,7 @@ jobs:
         command: [scan, analyze, report]
         cyclic: ['true', 'false']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Create src-layout fixture with misleading old artifacts
         shell: bash
         env:

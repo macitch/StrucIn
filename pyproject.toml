@@ -9,12 +9,12 @@ description = "Structural intelligence for Python repositories"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "macitch", email = "contact@macitch.dev" }]
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["architecture", "static-analysis", "dependency-graph", "codebase", "llm"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
