@@ -126,3 +126,26 @@ def test_concurrent_cache_writers_publish_complete_snapshots(tmp_path: Path) -> 
     assert observed
     assert all(set(snapshot) == {"value"} for snapshot in observed)
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_replace_retries_transient_permission_error_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "new.tmp"
+    destination = tmp_path / "cache.json"
+    source.write_text("new", encoding="utf-8")
+    destination.write_text("old", encoding="utf-8")
+    real_replace = Path.replace
+    calls = {"count": 0}
+
+    def flaky_replace(self: Path, target: Path) -> Path:
+        calls["count"] += 1
+        if calls["count"] < 3:
+            raise PermissionError("busy")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(cache_io.sys, "platform", "win32")
+    monkeypatch.setattr(Path, "replace", flaky_replace)
+    cache_io._replace_with_retry(source, destination)
+    assert destination.read_text(encoding="utf-8") == "new"
+    assert calls["count"] == 3

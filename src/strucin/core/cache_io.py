@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import tempfile
+import time
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, NoReturn
@@ -38,6 +40,23 @@ def read_cache_json(cache_path: Path, *, kind: str) -> dict[str, Any] | None:
     return payload
 
 
+def _replace_with_retry(source: Path, destination: Path) -> None:
+    """Replace *destination*, retrying briefly where Windows denies a busy target.
+
+    Windows raises PermissionError when another process or thread has the
+    destination open (for example a concurrent reader); the lock is short-lived.
+    """
+    attempts = 20 if sys.platform == "win32" else 1
+    for attempt in range(attempts):
+        try:
+            source.replace(destination)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.01 * (attempt + 1))
+
+
 def write_cache_json(cache_path: Path, payload: object) -> None:
     """Atomically replace a caller-validated destination using a sibling file.
 
@@ -61,7 +80,7 @@ def write_cache_json(cache_path: Path, payload: object) -> None:
             file.write("\n")
             file.flush()
             os.fsync(file.fileno())
-        temporary_path.replace(cache_path)
+        _replace_with_retry(temporary_path, cache_path)
     finally:
         if temporary_path is not None:
             with suppress(OSError):

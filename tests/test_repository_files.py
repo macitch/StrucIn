@@ -216,3 +216,22 @@ def test_special_files_are_skipped_without_blocking(
 )
 def test_line_count_keeps_existing_newline_and_decoding_behavior(raw: bytes, lines: int) -> None:
     assert _count_loc(raw) == lines
+
+
+def test_windows_symlink_loop_error_is_treated_as_unresolvable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ERROR_CANT_RESOLVE_FILENAME (winerror 1921) is a loop, not a crash."""
+    error = OSError(22, "The name of the file cannot be resolved by the system")
+    error.winerror = 1921  # type: ignore[attr-defined]  # attribute exists only on Windows
+
+    real_resolve = Path.resolve
+
+    def raise_loop(self: Path, strict: bool = False) -> Path:
+        if strict:
+            raise error
+        return real_resolve(self)
+
+    (tmp_path / "linked.py").write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(Path, "resolve", raise_loop)
+    assert resolve_repository_file(tmp_path, Path("linked.py")) is None

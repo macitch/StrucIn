@@ -4,7 +4,7 @@ import logging
 import tomllib
 from dataclasses import dataclass, fields
 from os import cpu_count
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 
 from strucin.core.artifacts import resolve_artifact_path
@@ -327,8 +327,9 @@ def _as_filename(value: object, fallback: str) -> str:
     if not isinstance(value, str) or not value.strip():
         return fallback
     cleaned = value.strip()
-    if Path(cleaned).is_absolute():
-        name = Path(cleaned).name
+    # A POSIX-style absolute path is absolute on every platform, including Windows.
+    if PurePosixPath(cleaned).is_absolute() or PureWindowsPath(cleaned).is_absolute():
+        name = PureWindowsPath(cleaned).name if "\\" in cleaned else PurePosixPath(cleaned).name
         _logger.warning(
             "config: output path %r is absolute; using %r instead.",
             value,

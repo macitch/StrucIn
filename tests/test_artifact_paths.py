@@ -87,6 +87,9 @@ def test_allow_symlinked_repo_root_and_internal_parent(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("path", ["loop", "loop/report.md", "alias", "alias/nested/report.md"])
 def test_reject_symlink_loop_with_config_error(tmp_path: Path, path: str) -> None:
+    if sys.platform == "win32" and "/" in path:
+        # Windows reports a path below a symlink loop as missing, not as a loop.
+        pytest.skip("symlink-loop parents are indistinguishable from missing paths on Windows")
     (tmp_path / "loop").symlink_to("loop")
     (tmp_path / "alias").symlink_to("loop")
     with pytest.raises(ConfigError, match="Cannot resolve"):
