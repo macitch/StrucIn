@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -108,7 +109,12 @@ def test_concurrent_cache_writers_publish_complete_snapshots(tmp_path: Path) -> 
 
     def read_snapshots() -> None:
         while not stop.is_set():
-            observed.append(json.loads(path.read_text(encoding="utf-8")))
+            try:
+                observed.append(json.loads(path.read_text(encoding="utf-8")))
+            except PermissionError:
+                # Windows briefly denies opens while a replacement is in flight.
+                if sys.platform != "win32":
+                    raise
 
     def write_snapshots(worker: int) -> None:
         for index in range(8):
