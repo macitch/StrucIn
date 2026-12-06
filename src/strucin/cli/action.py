@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
@@ -54,7 +54,7 @@ def run_action(
         raise ConfigError("Action output paths must be distinct for each generated artifact")
     cleanup_stale_artifacts(
         root,
-        {getattr(config.output, field.name) for field in fields(config.output)},
+        config.output.machine_artifacts(),
         config.lifecycle.cache_retention_days,
     )
     analysis = analyze_repository(

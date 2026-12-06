@@ -11,6 +11,8 @@ from strucin.exceptions import AnalysisError
 
 FILE_POLICY_VERSION = "1"
 _MISSING_OR_LOOP = {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}
+# Windows reports a symlink loop as ERROR_CANT_RESOLVE_FILENAME with errno EINVAL.
+_WINERROR_CANT_RESOLVE_FILENAME = 1921
 
 
 def resolve_repository_file(root: Path, path: Path) -> Path | None:
@@ -24,7 +26,10 @@ def resolve_repository_file(root: Path, path: Path) -> Path | None:
     except RuntimeError:  # pathlib reports symlink loops this way before Python 3.13
         return None
     except OSError as exc:
-        if exc.errno in _MISSING_OR_LOOP:
+        if (
+            exc.errno in _MISSING_OR_LOOP
+            or getattr(exc, "winerror", None) == _WINERROR_CANT_RESOLVE_FILENAME
+        ):
             return None
         raise
     return resolved

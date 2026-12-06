@@ -302,7 +302,8 @@ explain_metadata = "explain.json"
 Notes:
 - `max_workers` controls parallel scanning/analysis/semantic indexing
 - By default, JSON artifacts are written to the target repo root; Markdown reports go to `docs/`
-- `cache_retention_days` also controls deletion of expired configured outputs, not just caches; copy snapshots you want to retain to a separate path
+- `cache_retention_days` also controls deletion of expired generated JSON outputs, not just caches; the Markdown report and narration are never deleted by cleanup
+- Invalid TOML, unknown sections, and invalid `[security]` keys or values are errors rather than silently ignored
 
 Each output can use an independent nested path within the repository, such as
 `dependency_graph = "graphs/nested/dependencies.json"` or

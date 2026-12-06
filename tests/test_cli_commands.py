@@ -83,7 +83,7 @@ def test_web_serve_closes_server_on_every_exit(
         server.serve_forever.side_effect = PermissionError("Cannot serve dashboard")
 
     # Generate real dashboard files, replacing only the blocking network server.
-    with patch("strucin.cli.main.serve_dashboard", return_value=server) as serve:
+    with patch("strucin.cli.commands.web.serve_dashboard", return_value=server) as serve:
         result = main(
             [
                 "web",
@@ -116,3 +116,22 @@ def test_web_serve_closes_server_on_every_exit(
         assert captured.err == ""
     if shutdown == "interrupt":
         assert "Stopping server..." in captured.out
+
+
+def test_search_top_k_defaults_to_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "mod.py").write_text('"""Alpha beta gamma."""\n', encoding="utf-8")
+    (tmp_path / ".strucin.toml").write_text("[search]\ntop_k = 1\n", encoding="utf-8")
+    assert main(["search", "alpha", "--path", str(tmp_path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["top_k"] == 1
+
+
+@pytest.mark.parametrize("value", ["0", "-3", "abc"])
+def test_search_rejects_non_positive_top_k(
+    tmp_path: Path, value: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["search", "q", "--path", str(tmp_path), "--top-k", value])
+    assert exit_info.value.code == 2
+    assert "--top-k" in capsys.readouterr().err

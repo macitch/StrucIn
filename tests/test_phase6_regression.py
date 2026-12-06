@@ -55,7 +55,7 @@ def test_phase6_regression_respects_config_overrides(tmp_path: Path) -> None:
     _run_cli("scan", str(repo))
     _run_cli("analyze", str(repo))
     _run_cli("report", str(repo))
-    search_result = _run_cli("search", "normalize value", "--path", str(repo), "--top-k", "0")
+    search_result = _run_cli("search", "normalize value", "--path", str(repo))
     _run_cli("explain", "--path", str(repo))
 
     assert (repo / "custom_index.json").exists()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -249,6 +250,8 @@ def test_command_is_data_not_shell_code(tmp_path: Path, monkeypatch: pytest.Monk
 def test_unusual_path_round_trips_without_injecting_outputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if sys.platform == "win32":
+        pytest.skip("Windows file names cannot contain newlines or quotes")
     root = tmp_path / "repo ' $(literal)\ncycles-found=false"
     make_repo(root, cyclic=True, custom_paths=True)
     output = tmp_path / "github-output"

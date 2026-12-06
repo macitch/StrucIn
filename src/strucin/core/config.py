@@ -4,12 +4,13 @@ import logging
 import tomllib
 from dataclasses import dataclass, fields
 from os import cpu_count
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 
 from strucin.core.artifacts import resolve_artifact_path
 from strucin.core.indexer import EXCLUDED_DIRS
 from strucin.core.source_roots import parse_source_roots
+from strucin.exceptions import ConfigError
 
 _logger = logging.getLogger(__name__)
 
@@ -23,6 +24,17 @@ class OutputConfig:
     semantic_index: str = "semantic_index.json"
     explain_markdown: str = "docs/EXPLAIN.md"
     explain_metadata: str = "explain.json"
+
+    def machine_artifacts(self) -> set[str]:
+        """Return generated machine-readable outputs that lifecycle cleanup may delete.
+
+        The Markdown report and explanation are human-facing and are often committed,
+        so their age says nothing about whether they are stale.
+        """
+        human_facing = {"report", "explain_markdown"}
+        return {
+            getattr(self, field.name) for field in fields(self) if field.name not in human_facing
+        }
 
 
 @dataclass(frozen=True)
@@ -39,6 +51,21 @@ class LLMConfig:
 
 
 _VALID_EXECUTORS = {"auto", "thread", "process"}
+
+_KNOWN_SECTIONS = frozenset(
+    {
+        "scan",
+        "search",
+        "performance",
+        "lifecycle",
+        "security",
+        "observability",
+        "output",
+        "llm",
+        "report",
+    }
+)
+_SECURITY_KEYS = frozenset({"safe_mode"})
 
 
 @dataclass(frozen=True)
@@ -106,8 +133,9 @@ def load_config(repo_root: Path) -> StrucInConfig:
     try:
         raw = tomllib.loads(config_path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
-        _logger.warning(".strucin.toml is invalid TOML: %s", exc)
-        return _validate_output_paths(repo_root, default_config())
+        # Fail closed: falling back to defaults would silently disable safe mode.
+        raise ConfigError(f".strucin.toml is invalid TOML: {exc}") from exc
+    _validate_structure(raw)
     base = default_config()
 
     scan_table = _as_table(raw.get("scan"))
@@ -148,7 +176,7 @@ def load_config(repo_root: Path) -> StrucInConfig:
         fallback=base.lifecycle.cache_retention_days,
         minimum=1,
     )
-    safe_mode = _as_bool(security_table.get("safe_mode"), fallback=base.security.safe_mode)
+    safe_mode = security_table.get("safe_mode", base.security.safe_mode)
     structured_logging = _as_bool(
         observability_table.get("structured_logging"),
         fallback=base.observability.structured_logging,
@@ -223,9 +251,36 @@ def load_config(repo_root: Path) -> StrucInConfig:
     return _validate_output_paths(repo_root, config)
 
 
+def _validate_structure(raw: dict[str, Any]) -> None:
+    """Reject config mistakes that would otherwise silently turn safe mode off.
+
+    Other settings fall back to defaults on bad values, but a misspelt section
+    or a mistyped security key must stop the run rather than send source code to
+    an LLM provider the user meant to keep it from.
+    """
+    unknown_sections = sorted(set(raw) - _KNOWN_SECTIONS)
+    if unknown_sections:
+        raise ConfigError(
+            f"Unknown section {unknown_sections[0]!r} in .strucin.toml; "
+            f"expected one of {sorted(_KNOWN_SECTIONS)}"
+        )
+    if "security" not in raw:
+        return
+    security = raw["security"]
+    if not isinstance(security, dict):
+        raise ConfigError("security must be a table in .strucin.toml")
+    unknown_keys = sorted(set(security) - _SECURITY_KEYS)
+    if unknown_keys:
+        raise ConfigError(
+            f"Unknown key {unknown_keys[0]!r} in security; expected one of {sorted(_SECURITY_KEYS)}"
+        )
+    if "safe_mode" in security and not isinstance(security["safe_mode"], bool):
+        raise ConfigError("security.safe_mode must be true or false")
+
+
 def _validate_output_paths(repo_root: Path, config: StrucInConfig) -> StrucInConfig:
     # Check every destination before lifecycle cleanup can remove any files,
-    # including defaults when no config file exists or TOML parsing falls back.
+    # including defaults when no config file exists.
     for field in fields(config.output):
         resolve_artifact_path(repo_root, getattr(config.output, field.name))
     return config
@@ -272,8 +327,9 @@ def _as_filename(value: object, fallback: str) -> str:
     if not isinstance(value, str) or not value.strip():
         return fallback
     cleaned = value.strip()
-    if Path(cleaned).is_absolute():
-        name = Path(cleaned).name
+    # A POSIX-style absolute path is absolute on every platform, including Windows.
+    if PurePosixPath(cleaned).is_absolute() or PureWindowsPath(cleaned).is_absolute():
+        name = PureWindowsPath(cleaned).name if "\\" in cleaned else PurePosixPath(cleaned).name
         _logger.warning(
             "config: output path %r is absolute; using %r instead.",
             value,

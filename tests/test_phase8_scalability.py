@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from strucin.core.analyzer import analyze_repository
+from strucin.core.config import OutputConfig
 from strucin.core.lifecycle import cleanup_stale_artifacts
 
 
@@ -69,3 +72,29 @@ def test_phase8_cleanup_policy_removes_stale_cache_and_outputs(tmp_path: Path) -
     assert old_cache in removed
     assert not old_output.exists()
     assert not old_cache.exists()
+
+
+def test_cleanup_targets_exclude_human_facing_documents() -> None:
+    output = OutputConfig(report="docs/ARCHITECTURE.md", explain_markdown="docs/EXPLAIN.md")
+    targets = output.machine_artifacts()
+    assert "docs/ARCHITECTURE.md" not in targets
+    assert "docs/EXPLAIN.md" not in targets
+    assert {"analysis.json", "dependency_graph.json", "explain.json"} <= targets
+
+
+def test_cli_does_not_delete_old_committed_report(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    report = tmp_path / "docs" / "REPORT.md"
+    report.parent.mkdir()
+    report.write_text("hand-maintained", encoding="utf-8")
+    os.utime(report, (1, 1))
+    result = subprocess.run(
+        [sys.executable, "-m", "strucin.cli", "scan", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert report.read_text(encoding="utf-8") == "hand-maintained"
