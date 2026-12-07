@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-05
+## [0.2.0] - 2026-12-07
 
 ### Changed
 
@@ -18,8 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Provider calls use a 300-second timeout with two retries, and incomplete responses (token limit, refusal, content filter) fall back to the template.
 - The CLI is split into per-command modules (`strucin.cli.commands`) with a shared command context; output is unchanged.
 
+### Added
+
+- CI runs the test suite on Linux, macOS, and Windows across Python 3.11–3.13.
+- Dependabot keeps GitHub Actions up to date; every workflow action is pinned to a commit SHA.
+- `publish.yml` verifies the release tag against the package version, runs lint, type checks and tests, builds the package and smoke-tests the wheel before the PyPI upload job runs.
+
 ### Fixed
 
+- Treat a Windows symlink loop as an unreadable file instead of crashing `scan` and `analyze`, retry atomic cache replacement when Windows denies a busy target, and recognise POSIX-style absolute output paths in config on Windows.
 - Parse files with a UTF-8 BOM or a PEP 263 encoding declaration instead of treating them as syntax errors.
 - Stop reporting a module as depending on itself when an unresolved submodule falls back to its package.
 - Warn about files that cannot be parsed, and do not cache their empty results.
@@ -30,26 +37,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The GitHub Action no longer fails on pull requests from forks when it cannot post its comment, reads every page of comments, and only updates a comment a bot posted.
 - Ship test fixtures in the sdist so the test suite passes from a source distribution.
 - Use the SPDX `license = "MIT"` metadata form ahead of setuptools removing the table form.
-
 - Stop lifecycle cleanup from deleting the Markdown report and narration (`docs/REPORT.md`, `docs/EXPLAIN.md`) after the retention period; cleanup now only removes generated JSON outputs and caches.
-- Redact more secret forms before building LLM context: prefixed names (`db_password`, `ACCESS_TOKEN`, `client_secret`, `SECRET_KEY`), quoted JSON keys, `Authorization`/`Bearer` values, credentials in any URL scheme, JWTs, and Anthropic, OpenAI, Google, Stripe, GitHub fine-grained and AWS session keys.
-
-- Align installation, validation, lifecycle cleanup, provider/model behavior, and security documentation with the current source checkout; correct the scaffolded narration-metadata example.
-- Raise security minimums for Pygments, setuptools, PyTorch, and pytest; audit resolved base, optional AI, development, and build dependencies in CI, including explicit direct minimum versions. Neural embedding extras now require PyTorch 2.13+ (Apple Silicon/macOS 14+ for macOS wheels).
 - Include CLI commands and the module entry point in coverage, with regression tests for startup, invalid inputs, empty search results, and dashboard server shutdown.
 - Correct complexity scores for boolean operators, match cases/guards, comprehensions, assertions, and exception handlers; document the rules and invalidate analysis caches computed with the previous rules.
-- Correct README quickstart paths for `explain` and `web`, and include the required development and narration dependencies in setup examples.
 - Create dependency-graph and narration-metadata parent directories before writing either command's output artifacts, supporting independent nested output paths.
 - Include added and removed modules in diff LOC totals and changed-file counts, counting each affected module once.
 - Reject search queries whose embedding model differs from the index, even when vector dimensions match, with instructions to restore the model or rebuild with hashing.
 - Recover from unreadable or invalid analysis/narration caches, validate cached entries, and replace cache files atomically; narration refresh bypasses old cache reads.
 - Refresh semantic indexes when indexed files or embedding settings change, and add `search --refresh` for forced rebuilds.
 - Keep `--json` stdout parseable by routing progress and timing summaries to stderr.
-- Confine configured artifacts, automatic caches, and cleanup to the selected output directory.
-- Apply safe mode across generated artifacts, search results, dashboards, LLM context, and caches.
 - Resolve Python import names from source roots and packaging metadata so src layouts produce correct dependency graphs and cycle checks.
 - Use fresh analysis for every GitHub Action command and cycle gate, honor configured output paths, and preserve reports when strict cycle checks fail.
+
+### Security
+
+- Redact more secret forms before building LLM context: prefixed names (`db_password`, `ACCESS_TOKEN`, `client_secret`, `SECRET_KEY`), quoted JSON keys, `Authorization`/`Bearer` values, credentials in any URL scheme, JWTs, and Anthropic, OpenAI, Google, Stripe, GitHub fine-grained and AWS session keys.
+- Raise security minimums for Pygments, setuptools, PyTorch, and pytest; audit resolved base, optional AI, development, and build dependencies in CI, including explicit direct minimum versions. Neural embedding extras now require PyTorch 2.13+ (Apple Silicon/macOS 14+ for macOS wheels).
+- Confine configured artifacts, automatic caches, and cleanup to the selected output directory.
+- Apply safe mode across generated artifacts, search results, dashboards, LLM context, and caches.
 - Skip external, broken, looping, and non-regular source/document links; revalidate reads and rebuild older search indexes under the new file policy.
+
+### Documentation
+
+- Update the README for the split CLI modules, the complete configuration sections, explain provider behaviour, the Action's fork handling, and the CI matrix.
+- Align installation, validation, lifecycle cleanup, provider/model behavior, and security documentation with the current source checkout; correct the scaffolded narration-metadata example.
+- Correct README quickstart paths for `explain` and `web`, and include the required development and narration dependencies in setup examples.
 
 ## [0.1.0] - 2025-02-25
 
