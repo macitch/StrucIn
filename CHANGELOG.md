@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Write the semantic index atomically, so an interrupted write no longer leaves a truncated index.
+- Exit cleanly on Ctrl+C (status 130) and, on Linux and macOS, when output is piped to a command that closes early, instead of printing a traceback.
+- The complexity pre-commit hook uses `[report] complexity_threshold` unless `--threshold` is given; the shipped hook no longer pins 15.
+- `diff` honours `safe_mode` from the configuration around the working directory or the compared snapshots.
+
+### Security
+
+- The local dashboard server serves only the dashboard files, and on loopback rejects foreign `Host` headers, which blocks DNS-rebinding reads of the dashboard data.
+
 ## [0.2.0] - 2026-12-13
 
 ### Changed

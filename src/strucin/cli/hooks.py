@@ -28,9 +28,6 @@ from strucin.exceptions import StrucInError
 
 _logger = logging.getLogger(__name__)
 
-_DEFAULT_COMPLEXITY_THRESHOLD = 15
-
-
 # ---------------------------------------------------------------------------
 # Core hook logic
 # ---------------------------------------------------------------------------
@@ -73,7 +70,7 @@ def check_cycles(repo_path: Path, *, source_roots: Sequence[str] | None = None) 
 
 def check_complexity(
     repo_path: Path,
-    threshold: int = _DEFAULT_COMPLEXITY_THRESHOLD,
+    threshold: int | None = None,
     *,
     source_roots: Sequence[str] | None = None,
 ) -> int:
@@ -81,7 +78,8 @@ def check_complexity(
 
     Args:
         repo_path: Absolute path to the repository root being checked.
-        threshold: Maximum allowed cyclomatic complexity per module.
+        threshold: Maximum allowed cyclomatic complexity per module; defaults to
+                   ``[report] complexity_threshold`` from the configuration.
                    Modules whose ``cyclomatic_complexity`` strictly exceeds
                    this value are reported as failures.
 
@@ -89,6 +87,8 @@ def check_complexity(
         0 if every module is within the threshold, 1 otherwise.
     """
     config = load_config(repo_path)
+    if threshold is None:
+        threshold = config.report.complexity_threshold
     analysis: AnalysisResult = analyze_repository(
         repo_path,
         excluded_dirs=config.excluded_dirs,
@@ -160,11 +160,11 @@ def _build_complexity_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--threshold",
         type=int,
-        default=_DEFAULT_COMPLEXITY_THRESHOLD,
+        default=None,
         metavar="N",
         help=(
-            f"Maximum allowed cyclomatic complexity per module "
-            f"(default: {_DEFAULT_COMPLEXITY_THRESHOLD})."
+            "Maximum allowed cyclomatic complexity per module "
+            "(default: [report] complexity_threshold from .strucin.toml, or 15)."
         ),
     )
     parser.add_argument(
