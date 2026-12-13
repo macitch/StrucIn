@@ -28,7 +28,7 @@ and architectural dependency review.
 ## Architecture Overview
 
 - `src/strucin/core/`: analysis, reporting, semantic indexing, explanations
-- `src/strucin/cli/`: command parsing, UX, orchestration
+- `src/strucin/cli/`: entry point (`main.py`), argument parser (`parser.py`), shared command setup (`context.py`), and one module per command (`commands/`)
 - `src/strucin/web/`: dashboard generation and local serving
 - `src/strucin/core/config.py`: configuration loading and defaults
 - `src/strucin/utils/`: shared utility helpers
@@ -148,6 +148,9 @@ Primary output:
 ### `analyze`
 
 Runs AST analysis, builds dependency graph, computes metrics, and detects cycles.
+Imports inside `if TYPE_CHECKING:` blocks are not counted as dependencies, so cycles
+that exist only for type checkers are not reported. Files that cannot be parsed are
+logged with a warning and recorded without analysis details.
 
 ```bash
 python -m strucin.cli analyze /path/to/repo
@@ -201,12 +204,24 @@ model used so subsequent queries use that same model.
 Library callers can pass `cached_index=` to `build_semantic_index` to request the
 same freshness check; omitting it always builds a new index.
 
+`--top-k` defaults to `[search] top_k` in `.strucin.toml` (5 if unset) and must be
+at least 1.
+
 Primary output:
 - `semantic_index.json`
 
 ### `explain`
 
 Generates architecture narration with cache support and metadata output.
+
+Without an API key, or without the `llm` extra installed, it writes a template
+narration built from the analysis. With `ANTHROPIC_API_KEY` set it uses Anthropic;
+otherwise `OPENAI_API_KEY` selects OpenAI. Models are set under `[llm]`. Each
+provider call times out after 300 seconds and is retried twice. If the call fails,
+is refused, or is cut off at the token limit, the template narration is written
+instead and is not cached as if it were a model answer. The prompt receives a
+size-limited JSON summary that ranks modules by how connected and complex they are.
+Secrets are redacted from it before it is sent.
 
 ```bash
 python -m strucin.cli explain --path /path/to/repo
@@ -289,6 +304,18 @@ cache_retention_days = 14
 structured_logging = false
 timing_enabled = true
 
+[security]
+safe_mode = false
+
+[llm]
+anthropic_model = "claude-haiku-4-5-20251001"
+openai_model = "gpt-4o-mini"
+
+[report]
+fan_out_threshold = 5
+complexity_threshold = 15
+loc_threshold = 400
+
 [output]
 repo_index = "repo_index.json"
 analysis = "analysis.json"
@@ -299,11 +326,14 @@ explain_markdown = "docs/EXPLAIN.md"
 explain_metadata = "explain.json"
 ```
 
+`max_workers` defaults to the CPU count (at most 16). `[scan] source_roots` is
+described under [Source Roots](#source-roots).
+
 Notes:
 - `max_workers` controls parallel scanning/analysis/semantic indexing
 - By default, JSON artifacts are written to the target repo root; Markdown reports go to `docs/`
 - `cache_retention_days` also controls deletion of expired generated JSON outputs, not just caches; the Markdown report and narration are never deleted by cleanup
-- Invalid TOML, unknown sections, and invalid `[security]` keys or values are errors rather than silently ignored
+- Invalid TOML, unknown sections, and invalid `[security]` keys or values are errors rather than silently ignored, so a typo can no longer turn safe mode off unnoticed
 
 Each output can use an independent nested path within the repository, such as
 `dependency_graph = "graphs/nested/dependencies.json"` or
@@ -392,6 +422,7 @@ an export; compare original snapshots with `diff --safe-mode`. See
 | `REPORT.md` | `docs/` | Architecture summary and hotspots |
 | `EXPLAIN.md` | `docs/` | Architecture narrative and onboarding guide |
 | `.strucin_web/*` | repo root | Static dashboard files |
+| `.strucin_cache/*` | repo root | Disposable analysis and narration caches |
 
 ## GitHub Action
 
@@ -412,9 +443,11 @@ steps:
 ```
 
 Place this excerpt in a job triggered by `pull_request`. PR comments require a
-write-capable token; for read-only tokens, including typical fork PR workflows,
-set `post-comment: 'false'`. Use a reviewed commit SHA for reproducible Action and
-pre-commit installations; `main` follows development changes.
+write-capable token. When the token is read-only, as on pull requests from forks,
+the Action logs a warning, skips the comment and still uploads the report as an
+artifact; set `post-comment: 'false'` to skip the attempt. The Action updates only a
+comment that a bot posted earlier. Use a reviewed commit SHA for reproducible Action
+and pre-commit installations; `main` follows development changes.
 
 Every Action command (`scan`, `analyze`, or `report`) produces fresh analysis
 and dependency graph JSON at the locations configured in `.strucin.toml`.
@@ -496,7 +529,8 @@ mypy src/strucin
 pytest -q -m "not integration" --cov=src/strucin --cov-report=term-missing --cov-fail-under=85
 ```
 
-CI runs lint, strict type checks, and tests on Python 3.11, 3.12, and 3.13.
+CI runs lint and strict type checks, and runs tests on Linux, macOS, and Windows with
+Python 3.11, 3.12, and 3.13.
 Coverage includes the CLI and module entry point. Dependency auditing covers
 base, optional AI, development, and build requirements; see
 [CONTRIBUTING.md](CONTRIBUTING.md#dependency-audits) for the audit matrix and commands.
@@ -518,7 +552,9 @@ Open:
 ## Examples
 
 The `examples/` directory contains sample output artifacts generated by running
-StrucIn on its own codebase, so you can see what you get before installing.
+StrucIn on its own codebase, so you can see what you get before installing. They
+were produced by an earlier release and are not regenerated on every change, so
+recent versions can report different numbers.
 
 ## Security
 
