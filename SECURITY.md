@@ -4,11 +4,12 @@
 
 | Version | Supported          |
 |---------|--------------------|
-| 0.1.x development line (latest source checkout) | Yes |
+| 0.2.x   | Yes |
+| 0.1.x   | No  |
 
-StrucIn has not yet been published on PyPI. Fixes listed under `Unreleased` in
-[CHANGELOG.md](CHANGELOG.md) require an updated source checkout; older copies do
-not acquire those fixes automatically.
+Releases are published on [PyPI](https://pypi.org/project/strucin/); upgrade with
+`python -m pip install --upgrade strucin`. Fixes listed under `Unreleased` in
+[CHANGELOG.md](CHANGELOG.md) are not in a release yet and require a source checkout.
 
 ## How StrucIn Handles Your Code
 

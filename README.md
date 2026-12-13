@@ -36,36 +36,27 @@ and architectural dependency review.
 
 ## Installation
 
-Install from source; a StrucIn package has not yet been published on PyPI.
-These instructions and the security policy describe the current source checkout.
+StrucIn is published on [PyPI](https://pypi.org/project/strucin/) and needs Python
+3.11 or newer. Install it in a virtual environment:
 
-### 1. Clone the repository
+```bash
+python3 -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+python -m pip install strucin
+strucin --help
+```
+
+### Install from source
+
+To work on StrucIn or to use changes that are not released yet:
 
 ```bash
 git clone https://github.com/macitch/StrucIn.git
 cd StrucIn
-```
-
-### 2. Create and activate a virtual environment
-
-```bash
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-### 3. Install StrucIn
-
-```bash
 python -m pip install --upgrade "pip>=26.2"
-python -m pip install -e .
-```
-
-For development and the checks below, use `python -m pip install -e ".[dev]"`.
-
-### 4. Run the CLI
-
-```bash
-strucin --help
+python -m pip install -e ".[dev]"
 ```
 
 ## Quickstart
@@ -81,7 +72,7 @@ strucin report /path/to/myrepo     # writes docs/REPORT.md
 strucin explain --path /path/to/myrepo  # writes docs/EXPLAIN.md (template, no key needed)
 
 # Enable LLM-powered narration
-python -m pip install -e ".[llm]"
+python -m pip install "strucin[llm]"
 export ANTHROPIC_API_KEY="sk-ant-..."
 strucin explain --path /path/to/myrepo  # writes docs/EXPLAIN.md
 
@@ -109,14 +100,12 @@ strucin analyze /path/to/myrepo --json > analysis-summary.json
 
 ## Optional Dependencies
 
-Run these commands from the cloned repository:
-
 | Install command | Installs | Enables |
 |-------|----------|---------|
-| `python -m pip install -e ".[llm]"` | anthropic, openai | LLM-powered narration |
-| `python -m pip install -e ".[embeddings]"` | sentence-transformers, PyTorch, setuptools | Neural semantic search |
-| `python -m pip install -e ".[ai]"` | all of the above | Full AI feature set |
-| `python -m pip install -e ".[dev]"` | pytest, ruff, mypy, coverage | Development tooling |
+| `python -m pip install "strucin[llm]"` | anthropic, openai | LLM-powered narration |
+| `python -m pip install "strucin[embeddings]"` | sentence-transformers, PyTorch, setuptools | Neural semantic search |
+| `python -m pip install "strucin[ai]"` | all of the above | Full AI feature set |
+| `python -m pip install -e ".[dev]"` (source checkout) | pytest, ruff, mypy, coverage | Development tooling |
 
 The `embeddings` and `ai` extras require PyTorch 2.13 or newer. Published macOS
 wheels for these versions require Apple Silicon and macOS 14 or newer. On other
