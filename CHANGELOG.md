@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The local dashboard server serves only the dashboard files, and on loopback rejects foreign `Host` headers, which blocks DNS-rebinding reads of the dashboard data.
 
+### Documentation
+
+- Install instructions and the security policy now point to the PyPI release.
+
 ## [0.2.0] - 2026-12-13
 
 ### Changed
