@@ -244,6 +244,10 @@ strucin diff before.json after.json
 strucin diff before.json after.json --json
 ```
 
+`diff` turns safe mode on when the nearest `.strucin.toml` above the working
+directory or above either snapshot enables it. `--safe-mode` and `--no-safe-mode`
+override that.
+
 The summary's total LOC delta includes added modules, removed modules, and LOC
 changes in retained modules. For example, adding 100 lines, removing 40, and
 adding 10 to an existing module reports a net change of +70 lines.
@@ -256,7 +260,9 @@ modules present in both snapshots; additions and removals have their own lists.
 
 ### `web`
 
-Generates interactive web dashboard assets and optionally serves locally.
+Generates interactive web dashboard assets and optionally serves locally. The
+server answers only for the dashboard's own files. When bound to a loopback address
+it also rejects requests whose `Host` header is not a loopback name.
 
 ```bash
 python -m strucin.cli web --path /path/to/repo --out /path/to/repo/.strucin_web
@@ -473,6 +479,9 @@ repos:
       - id: strucin-complexity     # fail on high complexity
         args: ['--threshold', '15']
 ```
+
+Without `args`, the complexity hook uses `[report] complexity_threshold` from
+`.strucin.toml` (15 if unset). `--threshold` overrides it.
 
 ## Complexity Scoring
 

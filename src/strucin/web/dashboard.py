@@ -13,14 +13,19 @@ rather than producing a broken dashboard that fails silently in the browser.
 from __future__ import annotations
 
 import importlib.resources
+import io
+import ipaddress
 import json
 import logging
 import socket
 import threading
 from collections.abc import Sequence
 from dataclasses import asdict
+from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import BinaryIO
+from urllib.parse import urlsplit
 
 from strucin.core.analyzer import AnalysisResult, analyze_repository
 from strucin.core.artifacts import build_artifact_metadata, resolve_artifact_path
@@ -28,6 +33,28 @@ from strucin.core.privacy import anonymize_analysis
 from strucin.exceptions import DashboardSchemaError
 
 _logger = logging.getLogger(__name__)
+
+#: The only request paths the local server answers ("" is the index).
+_SERVED_PATHS = frozenset({"", "index.html", "app.js", "styles.css", "data.json"})
+_LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _host_name(header: str) -> str:
+    """Return the host part of a ``Host`` header, or "" if it is malformed."""
+    try:
+        return urlsplit(f"//{header}").hostname or ""
+    except ValueError:
+        return ""
+
 
 # Fields that app.js reads at the top level of data.json.
 _REQUIRED_DATA_KEYS: frozenset[str] = frozenset(
@@ -115,6 +142,9 @@ def serve_dashboard(
 ) -> ThreadingHTTPServer:
     if host == "0.0.0.0":  # noqa: S104
         _logger.warning("Binding to 0.0.0.0 exposes the dashboard to your entire network.")
+    # On loopback, require a loopback Host header: a web page that rebinds its own
+    # domain to 127.0.0.1 would otherwise be able to read the dashboard data.
+    allowed_hosts = _LOOPBACK_NAMES | {host} if _is_loopback(host) else None
 
     class DashboardHandler(SimpleHTTPRequestHandler):
         def __init__(
@@ -129,6 +159,18 @@ def serve_dashboard(
                 server=server,
                 directory=str(directory),
             )
+
+        def send_head(self) -> io.BytesIO | BinaryIO | None:  # serves GET and HEAD
+            if (
+                allowed_hosts is not None
+                and _host_name(self.headers.get("Host", "")) not in allowed_hosts
+            ):
+                self.send_error(HTTPStatus.FORBIDDEN, "Unrecognised Host header")
+                return None
+            if urlsplit(self.path).path.lstrip("/") not in _SERVED_PATHS:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return None
+            return super().send_head()
 
     return ThreadingHTTPServer((host, port), DashboardHandler)
 

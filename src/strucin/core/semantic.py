@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from strucin.core.artifacts import build_artifact_metadata
+from strucin.core.cache_io import write_cache_json
 from strucin.core.indexer import EXCLUDED_DIRS, FileMetadata, scan_repository
 from strucin.core.repository_files import (
     FILE_POLICY_VERSION,
@@ -407,9 +408,7 @@ def write_semantic_index(index: SemanticIndex, output_path: Path) -> None:
         "file_policy_version": index.file_policy_version,
         "input_fingerprint": index.input_fingerprint,
     }
-    with output_path.open("w", encoding="utf-8") as file:
-        json.dump(payload, file, indent=2)
-        file.write("\n")
+    write_cache_json(output_path, payload)
 
 
 def load_semantic_index(input_path: Path) -> SemanticIndex:
