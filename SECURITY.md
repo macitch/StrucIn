@@ -82,9 +82,10 @@ Set `[search] embedding_model = "hashing-v1"` to avoid loading or downloading a
 neural model. Safe mode alone does not disable model loading.
 
 The dashboard server defaults to `127.0.0.1` and has no authentication or TLS.
-It serves the selected output directory, so use a dedicated directory and keep
-the loopback binding for local use. Binding to a network interface exposes its
-contents to machines that can reach that address.
+It serves only the dashboard's own files from the selected output directory, and
+when bound to a loopback address it rejects requests whose `Host` header is not a
+loopback name. Keep the loopback binding for local use: binding to a network
+interface exposes the dashboard data to machines that can reach that address.
 
 ### Safe Mode
 
@@ -101,8 +102,10 @@ instead of falling back to defaults: invalid TOML, an unknown top-level section
 (such as a misspelt `[securty]`), an unknown key in `[security]`, or a
 `safe_mode` value that is not `true` or `false`.
 Each also accepts `--safe-mode` or `--no-safe-mode` to override it for one run.
-Pre-commit hooks honor the repository setting. `diff` operates on snapshots
-without loading repository configuration; use `diff --safe-mode` explicitly.
+Pre-commit hooks honor the repository setting. `diff` compares two snapshot files,
+so it turns safe mode on when the nearest `.strucin.toml` above the working
+directory or above either snapshot enables it; `diff --safe-mode` and
+`diff --no-safe-mode` override that.
 
 In safe mode:
 

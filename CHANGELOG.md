@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
 ### Fixed
 
 - Write the semantic index atomically, so an interrupted write no longer leaves a truncated index.
@@ -21,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - Install instructions and the security policy now point to the PyPI release.
+- The security policy describes how `diff` picks up safe mode and what the dashboard server serves.
 
 ## [0.2.0] - 2026-12-13
 
